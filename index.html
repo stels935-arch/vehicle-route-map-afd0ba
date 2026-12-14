@@ -854,6 +854,27 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 -->
+  <style id="monthly-summary-style">
+    .monthly-summary {
+      margin-top: 12px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      font-variant-numeric: tabular-nums;
+    }
+    .monthly-summary h3 { margin: 0 0 4px; }
+    .monthly-summary p { color: var(--muted); font-size: .855rem; line-height: 1.4; margin: 0; }
+    .monthly-summary table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: .875rem; line-height: 1.35; }
+    .monthly-summary td, .monthly-summary th { padding: 7px 3px; text-align: right; }
+    .monthly-summary th:first-child { text-align: left; padding-left: 5px; }
+    .monthly-summary tr > :last-child { padding-right: 5px; }
+    .monthly-summary thead th { font-size: .805rem; font-weight: 600; color: var(--muted); padding-top: 2px; }
+    .monthly-summary tbody tr { border-top: 1px solid var(--line); }
+    .monthly-summary tbody th { font-weight: 600; }
+    .monthly-summary tfoot { color: var(--blue-dark); font-weight: 700; background: var(--blue-soft); }
+    .monthly-summary tfoot th { border-radius: 6px 0 0 6px; }
+    .monthly-summary tfoot td:last-child { border-radius: 0 6px 6px 0; }
+    .monthly-summary .monthly-note { font-size: .8175rem; }
+  </style>
 </head>
 <body>
   <main class="shell">
@@ -886,6 +907,21 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         <h2 id="details-title"></h2>
         <p id="details-summary" class="details-summary" aria-live="polite"></p>
         <div id="details-body"></div>
+        <section id="monthly-summary" class="monthly-summary" aria-labelledby="monthly-title" hidden>
+          <h3 id="monthly-title">Ноябрь и декабрь 2026</h3>
+          <p>Сводка по двум спискам без повторов</p>
+          <table aria-label="Сводка за ноябрь и декабрь 2026 года" aria-describedby="monthly-note">
+            <thead>
+              <tr><th scope="col">Месяц</th><th scope="col">Дней</th><th scope="col">Записей</th><th scope="col">Новых</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Ноябрь</th><td></td><td></td><td></td></tr>
+              <tr><th scope="row">Декабрь</th><td></td><td></td><td></td></tr>
+            </tbody>
+            <tfoot><tr><th scope="row">Итого</th><td></td><td></td><td></td></tr></tfoot>
+          </table>
+          <p class="monthly-note" id="monthly-note">Декабрь неполный. Новые записи учтены только в сводке. Сводка не зависит от выбора даты.</p>
+        </section>
       </aside>
     </div>
     <p class="about" id="about" hidden>Время указано по журналу фиксаций. Линии показывают расчётный путь между соседними точками одного дня.</p>
@@ -1273,6 +1309,38 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
     byId("date-field").hidden = true;
     byId("about").hidden = true;
   });
+  </script>
+  <script id="monthly-summary-script">
+  (() => {
+    "use strict";
+    const panel = document.getElementById("monthly-summary");
+    async function renderMonthlySummary() {
+      const match = /^#access=([a-zA-Z0-9_-]{43})$/.exec(location.hash);
+      if (!match) return;
+      const bytes = text => Uint8Array.from(atob(text), x => x.charCodeAt(0));
+      const raw = bytes(match[1].replace(/-/g, "+").replace(/_/g, "/") + "=");
+      const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+      raw.fill(0);
+      const packet = bytes("C+ii7nHQaeNnVzCcbxJg711ieCl9fzKcbFQPnE2Q0n++mj5+nVEDCZcso177Zhw=");
+      const plain = await crypto.subtle.decrypt({
+        name: "AES-GCM",
+        iv: packet.subarray(0, 12),
+        additionalData: new TextEncoder().encode("aggregate-months-v1")
+      }, key, packet.subarray(12));
+      const months = JSON.parse(new TextDecoder().decode(plain));
+      if (months.length !== 2 || !months.every(row => row.length === 3 &&
+          row.every(n => Number.isSafeInteger(n) && n >= 0) && row[1] <= row[0] && row[2] <= row[0])) return;
+      const total = months[0].map((v, i) => v + months[1][i]);
+      const rows = panel.querySelectorAll("tbody tr, tfoot tr");
+      [...months, total].forEach(([records, days, added], i) => {
+        rows[i].querySelectorAll("td").forEach((cell, j) => {
+          cell.textContent = String([days, records, added][j]);
+        });
+      });
+      panel.hidden = false;
+    }
+    renderMonthlySummary().catch(() => { panel.hidden = true; });
+  })();
   </script>
 </body>
 </html>
